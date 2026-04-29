@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>IntrudeX IDS Simulation</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body {
+            background: #ffffff;
+            color: rgb(0, 0, 0);
+            text-align: center;
+            font-family: Arial;
+        }
+
+        button {
+            padding: 12px 20px;
+            background: #3b82f6;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            margin: 20px;
+        }
+
+        canvas {
+            margin-top: 30px;
+        }
+    </style>
+</head>
+
+<body>
+
+<h1>IntrudeX - Adversarial AI System</h1>
+
+<button onclick="start()">Run IDS Attack</button>
+<button onclick="startPhishing()">Run Phishing Attack</button>
+<button onclick="startAttack('/fgsm')">Run FGSM Attack</button>
+<button onclick="startAttack('/pgd')">Run PGD Attack</button>
+<button onclick="startAttack('/hybrid')">Run Hybrid Attack</button>
+
+<h3>Threat Score</h3>
+<canvas id="scoreChart" width="800" height="300"></canvas>
+
+<h3>Attack Success Rate (ASR)</h3>
+<canvas id="asrChart" width="800" height="300"></canvas>
+
+<h3>Live Metrics</h3>
+<div id="stats" style="margin-bottom:20px;"></div>
+
+<h3>Final Summary</h3>
+<div id="summaryTable"></div>
+
+<script>
+
+let scoreChart, asrChart;
+let evtSource = null;
+
+function updateStats(data) {
+    document.getElementById("stats").innerHTML = `
+        <b>Trial:</b> ${data.trial} <br>
+        <b>Score:</b> ${data.score.toFixed(3)} <br>
+        <b>ASR:</b> ${(data.asr * 100).toFixed(1)}% <br>
+        <b>Perturbation:</b> ${data.perturbation.toFixed(3)} <br>
+        <b>Margin:</b> ${data.margin.toFixed(3)} <br>
+    `;
+}
+
+function renderSummary(summary) {
+    document.getElementById("summaryTable").innerHTML = `
+        <table border="1" style="margin:auto; padding:10px;">
+            <tr><th>Metric</th><th>Value</th></tr>
+            <tr><td>Final ASR</td><td>${(summary.final_asr * 100).toFixed(2)}%</td></tr>
+            <tr><td>Average Score</td><td>${summary.avg_score.toFixed(3)}</td></tr>
+            <tr><td>Min Score</td><td>${summary.min_score.toFixed(3)}</td></tr>
+            <tr><td>Max Score</td><td>${summary.max_score.toFixed(3)}</td></tr>
+            <tr><td>Avg Perturbation</td><td>${summary.avg_perturb.toFixed(3)}</td></tr>
+        </table>
+    `;
+}
+
+function startAttack(route) {
+
+    if (evtSource) evtSource.close();
+
+    evtSource = new EventSource(route);
+
+    let scoreData = [];
+    let asrData = [];
+
+    evtSource.onmessage = function(event) {
+        const data = JSON.parse(event.data);
+
+        if (data.summary) {
+            renderSummary(data.summary);
+            return;
+        }
+
+        scoreData.push({x: data.trial, y: data.score});
+        asrData.push({x: data.trial, y: data.asr * 100});
+
+        renderScore(scoreData);
+        renderASR(asrData);
+
+        updateStats(data);
+
+        if (data.trial >= 50) evtSource.close();
+    };
+}
+
+// IDS attack
+function start() {
+    if (evtSource) evtSource.close();
+
+    evtSource = new EventSource('/run');
+
+    let scoreData = [];
+    let asrData = [];
+
+    evtSource.onmessage = function(event) {
+        const data = JSON.parse(event.data);
+
+        if (data.summary) {
+            renderSummary(data.summary);
+            return;
+        }
+
+        scoreData.push({x: data.trial, y: data.score});
+        asrData.push({x: data.trial, y: data.asr * 100});
+
+        renderScore(scoreData);
+        renderASR(asrData);
+
+        updateStats(data);
+
+        if (data.trial >= 50) evtSource.close();
+    };
+}
+
+// phishing
+function startPhishing() {
+    if (evtSource) evtSource.close();
+
+    evtSource = new EventSource('/phishing');
+
+    let scoreData = [];
+    let asrData = [];
+
+    evtSource.onmessage = function(event) {
+        const data = JSON.parse(event.data);
+
+        if (data.summary) {
+            renderSummary(data.summary);
+            return;
+        }
+
+        scoreData.push({x: data.trial, y: data.score});
+        asrData.push({x: data.trial, y: data.asr * 100});
+
+        renderScore(scoreData);
+        renderASR(asrData);
+
+        updateStats(data);
+
+        if (data.trial >= 50) evtSource.close();
+    };
+}
+
+// Score graph
+function renderScore(data) {
+    const ctx = document.getElementById('scoreChart').getContext('2d');
+
+    if (scoreChart) scoreChart.destroy();
+
+    const maxTrial = data.length > 0 ? data[data.length - 1].x : 50;
+
+    scoreChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            datasets: [
+                {
+                    label: 'Threat Score',
+                    data: data,
+                    borderColor: 'red',
+                    borderWidth: 2,
+                    fill: false
+                },
+                {
+                    label: 'Detection Threshold',
+                    data: [
+                        {x: 0, y: 0.5},
+                        {x: maxTrial, y: 0.5}  
+                    ],
+                    borderDash: [5,5],
+                    borderColor: 'green',
+                    borderWidth: 2,
+                    fill: false
+                }
+            ]
+        },
+        options: {
+            animation: false,
+            scales: {
+                x: { type: 'linear', title: { display: true, text: 'Trial' } },
+                y: { min: 0, max: 1, title: { display: true, text: 'Score (0–1)' } }
+            }
+        }
+    });
+}
+
+// asr graph
+function renderASR(data) {
+    const ctx = document.getElementById('asrChart').getContext('2d');
+
+    if (asrChart) asrChart.destroy();
+
+    asrChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            datasets: [{
+                label: 'ASR (%)',
+                data: data,
+                borderColor: 'blue',
+                borderWidth: 2,
+                fill: false
+            }]
+        },
+        options: {
+            animation: false,
+            scales: {
+                x: { type: 'linear', title: { display: true, text: 'Trial' } },
+                y: { min: 0, max: 100, title: { display: true, text: 'Success %' } }
+            }
+        }
+    });
+}
+
+</script>
+
+</body>
+</html>
